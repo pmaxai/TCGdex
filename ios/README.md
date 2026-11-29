@@ -25,7 +25,8 @@ App Store.
 - **Collection and Missing cards:** + Collection and ☆ Missing on every card, the missing cards
   list. Changes wait on the phone while it is offline.
 - **Settings:** the account (Sign in with Apple, an emailed code, or a code from an existing
-  account; the plans with the App Store's prices, buying, plan changes, extra devices, Restore
+  account; the plans with the App Store's prices – shown without an account too, from the shop's last
+  list or the app's own –, buying, plan changes, extra devices, Restore
   purchases, Manage subscription, creator codes, Delete account), the default price and price alert,
   price data and add-ons (PSA prices, its own App Store subscription), scanner, carts and deals, about.
 - **Nightly prices:** the data pack downloads from the shop (only the changed files), also in the

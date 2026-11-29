@@ -118,6 +118,16 @@ final class AccountStore: @unchecked Sendable {
         if let d = try? JSONSerialization.data(withJSONObject: items) { try? d.write(to: dir.appendingPathComponent("wanted.json"), options: .atomic) }
     }
 
+    /// the shop's last plan list (`/store/offers` › `offers`): shown signed out, with the App Store's prices
+    func savedOffers() -> [JSON]? {
+        guard let d = try? Data(contentsOf: dir.appendingPathComponent("offers.json")) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: d)) as? [JSON]
+    }
+
+    func saveOffers(_ list: [JSON]) {
+        if let d = try? JSONSerialization.data(withJSONObject: list) { try? d.write(to: dir.appendingPathComponent("offers.json"), options: .atomic) }
+    }
+
     // ---------------------------------------------------------------- the free version
     /// the prices revealed (the last hour's count)
     func freeReveals() -> [FreeReveal] {

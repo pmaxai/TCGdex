@@ -31,7 +31,10 @@ struct AccountGateView: View {
                         if let st { Text("Last checked \(account.lastCheck.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "–") · \(st.email ?? "")").font(.footnote).foregroundStyle(Theme.muted) }
                         Button { account.check(force: true, manual: true) } label: { if account.busy { ProgressView() } else { Text("Check again") } }
                             .buttonStyle(.bordered).disabled(account.busy).padding(.top, 8)
-                    default: SignInView(account: account)
+                    default:
+                        // the free version (Settings › Account): the plans and their prices first, no account needed
+                        if free { SignedOutPlans(store: store).padding(.bottom, 14) }
+                        SignInView(account: account, compact: free)
                     }
                 }
                 if let e = account.error { Text("⚠ \(e)").font(.subheadline).foregroundStyle(Theme.warn).multilineTextAlignment(.center).padding(.top, 8) }
@@ -57,6 +60,8 @@ struct AccountSummary: View {
 /// Sign in to choose a plan, or to use the one you have.
 struct SignInView: View {
     @ObservedObject var account: AccountModel
+    /// under the plans: no logo and name, the sign-in only
+    var compact = false
     @State private var email = ""
     @State private var code = ""
     @State private var pairing = false
@@ -64,8 +69,12 @@ struct SignInView: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image("Logo").resizable().scaledToFit().frame(width: 84, height: 84).clipShape(RoundedRectangle(cornerRadius: 18))
-            Text("Overpriced Cardboard").font(.title.bold()).foregroundStyle(.white)
+            if compact {
+                Text("Sign in").font(.title2.bold()).foregroundStyle(.white)
+            } else {
+                Image("Logo").resizable().scaledToFit().frame(width: 84, height: 84).clipShape(RoundedRectangle(cornerRadius: 18))
+                Text("Overpriced Cardboard").font(.title.bold()).foregroundStyle(.white)
+            }
             if let n = account.notice { Text(n).font(.footnote).foregroundStyle(Theme.warn).multilineTextAlignment(.center) }
             if pairing {
                 Text("Connect with an existing account").font(.headline).foregroundStyle(.white)
@@ -95,7 +104,8 @@ struct SignInView: View {
                 }
                 .font(.footnote)
             } else {
-                Text("Sign in to choose a plan, or to use the one you have.").font(.subheadline).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                Text(compact ? "Sign in or create an account to subscribe, or to use the plan you have." : "Sign in to choose a plan, or to use the one you have.")
+                    .font(.subheadline).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                 SignInWithAppleButton(.continue) { req in
                     req.requestedScopes = [.email]
                 } onCompletion: { result in
@@ -123,6 +133,27 @@ struct SignInView: View {
             if account.busy { ProgressView() }
             Link("Privacy policy", destination: account.privacyUrl).font(.footnote).foregroundStyle(Theme.muted).padding(.top, 8)
         }
+    }
+}
+
+/// Signed out (the free version): the plans with the App Store's prices, before any account; subscribing needs the sign-in under it.
+struct SignedOutPlans: View {
+    @ObservedObject var store: StoreModel
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text("The plans").font(.title2.bold()).foregroundStyle(.white)
+            if store.loading && store.onSale.isEmpty { ProgressView().padding(.top, 8) }
+            ForEach(store.onSale) { plan in PlanCard(plan: plan, store: store, enabled: false, onBuy: nil) }
+            if !store.loading && store.onSale.isEmpty && store.error == nil {
+                Text("The plans aren't on sale in the App Store yet.").font(.subheadline).foregroundStyle(Theme.muted).padding(.top, 12)
+            }
+            StoreLines(store: store)
+            Text("Extra devices and the PSA prices add-on can be added to a plan. A subscription renews automatically until you cancel it in the App Store (Settings › Apple Account › Subscriptions), at least 24 hours before the end of the period.")
+                .font(.caption).foregroundStyle(Theme.muted).multilineTextAlignment(.center).padding(.top, 4)
+            Link("Terms of Use", destination: StoreModel.termsUrl).font(.caption)
+        }
+        .task { store.refresh() }
     }
 }
 
@@ -214,7 +245,8 @@ struct PlanCard: View {
     let plan: PlanOffer
     @ObservedObject var store: StoreModel
     let enabled: Bool
-    let onBuy: (String) -> Void
+    /// nil: signed out, the prices only (no buying without an account)
+    let onBuy: ((String) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -222,17 +254,35 @@ struct PlanCard: View {
             ForEach(plan.features, id: \.self) { f in Label(featureLabel(f), systemImage: "checkmark").font(.footnote).foregroundStyle(Theme.muted) }
             // one under the other: "€75.60 / year" doesn't fit two to a row on a phone
             if let p = store.price(plan, "monthly") {
-                Button { onBuy("monthly") } label: { Text(Self.text(p, "month")).frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent).foregroundStyle(Theme.ink).disabled(!enabled).padding(.top, 6)
+                if let onBuy {
+                    Button { onBuy("monthly") } label: { Text(Self.text(p, "month")).frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent).foregroundStyle(Theme.ink).disabled(!enabled).padding(.top, 6)
+                } else {
+                    PriceLine(text: Self.text(p, "month")).padding(.top, 6)
+                }
             }
             if let p = store.price(plan, "yearly") {
-                Button { onBuy("yearly") } label: { Text(Self.text(p, "year")).frame(maxWidth: .infinity) }
-                    .buttonStyle(.bordered).disabled(!enabled)
+                if let onBuy {
+                    Button { onBuy("yearly") } label: { Text(Self.text(p, "year")).frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered).disabled(!enabled)
+                } else {
+                    PriceLine(text: Self.text(p, "year"))
+                }
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// a price signed out: no button, it can't be bought without an account
+    private struct PriceLine: View {
+        let text: String
+        var body: some View {
+            Text(text).font(.subheadline.bold()).foregroundStyle(.white)
+                .frame(maxWidth: .infinity).padding(.vertical, 8)
+                .background(Theme.ink.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+        }
     }
 
     /// "€6.99 / month", "€3.99 / month for 3 months, then €6.99 / month"

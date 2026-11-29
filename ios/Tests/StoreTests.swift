@@ -327,6 +327,31 @@ final class StoreTests: XCTestCase {
         log("fake App Store: \(a.status?.planName ?? "-") · \(a.status?.stateText ?? "-") · finished \(shop.finished.count)")
     }
 
+    /// Signed out, the plans show with the App Store's prices: the app's own list, or the shop's last one.
+    func testThePlansShowWithoutAnAccount() async throws {
+        let shop = FakeAppStore()
+        let out = account()
+        let store = StoreModel(account: out, billing: shop)
+        await store.loadSignedOutPlans()
+        XCTAssertEqual(store.onSale.map(\.plan), ["collector", "creator"], "the app's own list")
+        XCTAssertEqual(store.price(try XCTUnwrap(store.onSale.first), "monthly")?.displayPrice, "€6.99")
+        XCTAssertEqual(store.onSale.last.flatMap { store.price($0, "yearly") }?.displayPrice, "€11.99")
+        XCTAssertTrue(StandIn.calls("/store/offers").isEmpty, "no account, no call to the shop")
+        XCTAssertNil(store.runningPlan)
+        // signed in once: the shop's list is kept, and shown signed out
+        let a = try await signedIn()
+        let signedInStore = StoreModel(account: a, billing: shop)
+        await signedInStore.loadOffers()
+        a.disconnect()
+        try await until("signed out") { a.status == nil && !a.busy }
+        let again = StoreModel(account: a, billing: shop)
+        again.refresh()
+        try await until("the plans") { !again.onSale.isEmpty && !again.loading }
+        XCTAssertEqual(again.onSale.map(\.plan), ["collector", "creator"])
+        XCTAssertFalse(again.onSale.first?.deviceProductIds.isEmpty ?? true, "the shop's list (the app's own has no devices)")
+        log("signed out: \(again.onSale.map { "\($0.name) \(again.price($0, "monthly")?.displayPrice ?? "-")" }.joined(separator: ", "))")
+    }
+
     func testAReportThatFailsStaysUnfinishedAndIsSentAgain() async throws {
         let shop = FakeAppStore()
         let a = try await signedIn()

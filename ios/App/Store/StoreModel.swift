@@ -57,6 +57,14 @@ struct PlanOffer: Equatable, Identifiable {
     }
 
     var allProductIds: [String] { Array(productIds.values) + deviceProductIds.values.flatMap { $0 } }
+
+    /// Signed out, before the shop's list ever came: the plans as App Store Connect sells them (the Apple setup guide's ids).
+    static let builtIn: [PlanOffer] = [
+        PlanOffer(plan: "collector", name: "Collector", features: ["scanner", "trading", "collection", "wanted"],
+                  productIds: ["monthly": "oc_collector_monthly", "yearly": "oc_collector_yearly"], deviceProductIds: [:]),
+        PlanOffer(plan: "creator", name: "Creator", features: ["scanner", "trading", "youtube", "recording", "collection", "wanted"],
+                  productIds: ["monthly": "oc_creator_monthly", "yearly": "oc_creator_yearly"], deviceProductIds: [:]),
+    ]
 }
 
 /**
@@ -172,10 +180,28 @@ final class StoreModel: ObservableObject {
         }
     }
 
-    /// The plans and the App Store's prices (connected).
+    /// The plans and the App Store's prices (signed out: the plans without an account).
     func refresh() {
-        guard account.store.token != nil else { return }
+        guard account.store.token != nil else { Task { await loadSignedOutPlans() }; return }
         Task { await loadOffers() }
+    }
+
+    /// Signed out: the plans as the shop last sent them (else the app's own list), with the App Store's prices.
+    func loadSignedOutPlans() async {
+        guard account.store.token == nil else { return }
+        let saved = PlanOffer.parse(account.store.savedOffers() ?? []).filter { !$0.productIds.isEmpty }
+        let plans = saved.isEmpty ? PlanOffer.builtIn : saved
+        loading = true
+        error = nil
+        do {
+            let prices = try await billing.products(plans.flatMap { Array($0.productIds.values) })
+            guard account.store.token == nil else { loading = false; return }   // signed in meanwhile: the shop's list comes
+            offers = plans
+            products = prices
+        } catch {
+            self.error = "The prices can't be loaded without a connection."
+        }
+        loading = false
     }
 
     func loadOffers() async {
@@ -191,6 +217,8 @@ final class StoreModel: ObservableObject {
             offers = list
             addons = extras
             products = prices
+            // for the plans signed out (a new line-up then needs no app update for whoever signed in once)
+            if let raw = o["offers"] as? [JSON], !list.isEmpty { account.store.saveOffers(raw) }
             affiliate = Affiliate.parse(o["affiliate"] as? JSON)
         } catch let e as AccountError {
             error = e.friendly

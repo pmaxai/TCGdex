@@ -256,7 +256,11 @@ final class ScreenshotTests: XCTestCase {
         try await shot("ios-free-collection", CollectionScreen(account: a, catalog: cat).environmentObject(a))
         try await shot("ios-free-missing", CollectionScreen(account: a, catalog: cat, start: .missing).environmentObject(a))
         let store = StoreModel(account: a, billing: FixedPrices())
+        // the plans and their prices without an account, the sign-in under them
+        await store.loadSignedOutPlans()
+        XCTAssertEqual(store.onSale.count, 2)
         try await shot("ios-free-account", AccountGateView(account: a, store: store, free: true))
+        try await shot("ios-free-account-signin", AccountGateView(account: a, store: store, free: true), scrolledToBottom: true)
     }
 
     /// The collection page (both tabs), a searched card with + Collection / ☆ Missing, and the bottom bar.
