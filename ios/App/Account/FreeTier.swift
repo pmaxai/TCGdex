@@ -38,7 +38,7 @@ struct LocalItem: Codable, Equatable, Identifiable {
 /**
  * The free version: no account or no running subscription (never subscribed, ended, signed out,
  * or the saved answer ran out offline). The Scanner only; prices are revealed one card at a tap:
- * a burst of 15, then one more every 15 seconds, up to 15 again (a card revealed stays revealed
+ * a burst of 15, then one more every 3 minutes, up to 15 again (a card revealed stays revealed
  * for an hour, free); a collection of 50 different cards on this phone, moved into the account's
  * collection as soon as a plan with a collection is running.
  */
@@ -46,7 +46,13 @@ extension AccountModel {
     /// reveals in one go
     static let freeBurst = 15
     /// one more reveal every … seconds, up to the burst again
-    static let freeRefill: TimeInterval = 15
+    static let freeRefill: TimeInterval = 180
+    /// "3 minutes" (the refill in words, for the hints)
+    static var freeRefillText: String {
+        let s = Int(freeRefill)
+        guard s % 60 == 0 else { return "\(s) seconds" }
+        return s == 60 ? "minute" : "\(s / 60) minutes"
+    }
     static let freeMaxCards = 50
 
     /// no running subscription: the free version's limits apply
@@ -77,7 +83,7 @@ extension AccountModel {
     /// when the next reveal comes back (nil: all 15 are there)
     var nextRevealAt: Date? { bucketNow.next }
 
-    /// Shows this card's price; false: none left right now (the next one comes within 15 seconds).
+    /// Shows this card's price; false: none left right now (the next one comes within 3 minutes).
     @discardableResult
     func reveal(_ cardId: String) -> Bool {
         if revealed(cardId) { return true }
@@ -91,7 +97,7 @@ extension AccountModel {
         return true
     }
 
-    /// "8 free reveals left · next in 0:12", "15 free reveals left", "No free reveals left · next in 0:04"
+    /// "8 free reveals left · next in 2:12", "15 free reveals left", "No free reveals left · next in 0:04"
     var revealsText: String {
         let (left, next) = bucketNow
         let head = left == 0 ? "No free reveals left" : left == 1 ? "1 free reveal left" : "\(left) free reveals left"
@@ -276,8 +282,8 @@ struct LockedPage: View {
 }
 
 /**
- * In the free version, instead of a card's prices: reveal them (a burst of 15, then one every 15
- * seconds). The count and the countdown run live; when none are left, the upgrade is right there.
+ * In the free version, instead of a card's prices: reveal them (a burst of 15, then one every 3
+ * minutes). The count and the countdown run live; when none are left, the upgrade is right there.
  */
 struct RevealPrice: View {
     @ObservedObject var account: AccountModel
@@ -387,7 +393,7 @@ struct FreeNote: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Free version").font(.headline).foregroundStyle(Theme.gold)
-            Label("Scanner: scan as many cards as you like and see each one's price range; \(AccountModel.freeBurst) free reveals of Cardmarket's trend, then one more every \(Int(AccountModel.freeRefill)) seconds", systemImage: "checkmark")
+            Label("Scanner: scan as many cards as you like and see each one's price range; \(AccountModel.freeBurst) free reveals of Cardmarket's trend, then one more every \(AccountModel.freeRefillText)", systemImage: "checkmark")
             Label("A collection of \(AccountModel.freeMaxCards) cards on this phone", systemImage: "checkmark")
             Label("Every price source, price charts, search, carts and deals, missing cards, photo scans, price alerts and collection values come with a plan; PSA prices as an add-on", systemImage: "lock")
             Text("Sign in and choose a plan for everything; your cards move into your account's collection.")

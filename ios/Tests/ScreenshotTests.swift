@@ -241,13 +241,13 @@ final class ScreenshotTests: XCTestCase {
         let s = try shown("sv08-059", "de")
         for i in 0..<3 { a.reveal("other-\(i)") }
         clock = clock.addingTimeInterval(3)
-        XCTAssertEqual(a.revealsText, "12 free reveals left · next in 0:12")
+        XCTAssertEqual(a.revealsText, "12 free reveals left · next in 2:57")
         try await shot("ios-free-result", result(s))
         XCTAssertTrue(a.reveal(s.priceCard.id))
         try await shot("ios-free-revealed", result(s))
         for i in 3..<14 { a.reveal("other-\(i)") }
         XCTAssertEqual(a.revealsLeft, 0)
-        XCTAssertEqual(a.revealsText, "No free reveals left · next in 0:12")
+        XCTAssertEqual(a.revealsText, "No free reveals left · next in 2:57")
         try await shot("ios-free-limit", result(try shown("base1-4", "en")))
         try await shot("ios-free-search", LockedPage(feature: .search, icon: "magnifyingglass"))
         a.addLocally(cardId: "sv08-059", language: "DE", finish: "normal", condition: "NM", quantity: 2, label: "Pikachu-ex")
