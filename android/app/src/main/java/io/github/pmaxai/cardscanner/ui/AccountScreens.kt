@@ -111,14 +111,14 @@ private fun stamp(t: Long): String = DateFormat.getDateTimeInstance(DateFormat.M
 fun AccountGateScreen(state: UiState, vm: ScannerViewModel, camera: @Composable (Modifier) -> Unit = { m -> QrCamera(m) { vm.account.pair(it, scanned = true) } }) {
     Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        AccountGateContent(state, vm, camera)
+        AccountGateContent(state, vm, camera = camera)
     }
 }
 
 /** The sign-in (or connect), the plans, "ended", "check online once": the gate screen's part, also ⚙ → Account in the free version. */
 @Composable
-fun AccountGateContent(state: UiState, vm: ScannerViewModel, camera: @Composable (Modifier) -> Unit = { m -> QrCamera(m) { vm.account.pair(it, scanned = true) } },
-                       compact: Boolean = false) {
+fun AccountGateContent(state: UiState, vm: ScannerViewModel, compact: Boolean = false,
+                       camera: @Composable (Modifier) -> Unit = { m -> QrCamera(m) { vm.account.pair(it, scanned = true) } }) {
     val a = state.account
     val ctx = LocalContext.current
     run {
