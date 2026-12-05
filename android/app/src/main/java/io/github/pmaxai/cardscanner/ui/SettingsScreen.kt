@@ -266,7 +266,7 @@ private fun PricesPage(state: UiState, vm: ScannerViewModel) {
 }
 
 /** the steps − / + can have */
-internal val PRICE_STEPS = listOf(0.01, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0)
+internal val PRICE_STEPS = listOf(0.01, 0.05, 0.1, 0.2, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0)
 
 @Composable
 private fun TradingPage(state: UiState, vm: ScannerViewModel) {

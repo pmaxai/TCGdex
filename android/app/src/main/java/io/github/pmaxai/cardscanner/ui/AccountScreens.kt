@@ -117,7 +117,8 @@ fun AccountGateScreen(state: UiState, vm: ScannerViewModel, camera: @Composable 
 
 /** The sign-in (or connect), the plans, "ended", "check online once": the gate screen's part, also ⚙ → Account in the free version. */
 @Composable
-fun AccountGateContent(state: UiState, vm: ScannerViewModel, camera: @Composable (Modifier) -> Unit = { m -> QrCamera(m) { vm.account.pair(it, scanned = true) } }) {
+fun AccountGateContent(state: UiState, vm: ScannerViewModel, camera: @Composable (Modifier) -> Unit = { m -> QrCamera(m) { vm.account.pair(it, scanned = true) } },
+                       compact: Boolean = false) {
     val a = state.account
     val ctx = LocalContext.current
     run {
@@ -143,7 +144,7 @@ fun AccountGateContent(state: UiState, vm: ScannerViewModel, camera: @Composable
                     modifier = Modifier.padding(top = 6.dp)) }
                 CheckButtons(a, vm)
             }
-            storeEdition -> StoreSignIn(state, vm, camera)
+            storeEdition -> StoreSignIn(state, vm, camera, compact)
             else -> ConnectPanel(state, vm, camera)
         }
         a.error?.let { Text("⚠ $it", color = Warn, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp)) }
@@ -217,7 +218,12 @@ fun AccountPage(state: UiState, vm: ScannerViewModel) {
     if (a.isFree) {
         // the free version: what it includes, then the sign-in or the plans (signed in: sign out and delete here too)
         FreeNote()
-        Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) { AccountGateContent(state, vm) }
+        // signed out (Play edition): the plans and their prices first, no account needed
+        val signedOut = storeEdition && st == null && a.gate == AccountGate.CONNECT && !a.justConnected
+        Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (signedOut) SignedOutPlans(state, vm)
+            AccountGateContent(state, vm, compact = signedOut)
+        }
         if (st != null) {
             SignOut(a, vm)
             DeleteAccount(a, vm)
@@ -339,7 +345,7 @@ fun Context.activity(): android.app.Activity? = when (this) {
 
 /** Sign in to subscribe (or to use a subscription): Continue with Google, or a code by email; the portal's QR code too. */
 @Composable
-private fun StoreSignIn(state: UiState, vm: ScannerViewModel, camera: @Composable (Modifier) -> Unit) {
+private fun StoreSignIn(state: UiState, vm: ScannerViewModel, camera: @Composable (Modifier) -> Unit, compact: Boolean = false) {
     val a = state.account
     val ctx = LocalContext.current
     var withQr by rememberSaveable { mutableStateOf(false) }
@@ -350,9 +356,11 @@ private fun StoreSignIn(state: UiState, vm: ScannerViewModel, camera: @Composabl
         TextButton({ withQr = false }, modifier = Modifier.padding(top = 10.dp)) { Text("‹ Back to sign-in") }
         return
     }
-    Text("Overpriced Cardboard", color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-    Text("Sign in to choose a plan, or to use the one you have.", color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
-        modifier = Modifier.padding(top = 6.dp))
+    // under the plans (the free version): the sign-in only
+    Text(if (compact) "Sign in" else "Overpriced Cardboard", color = if (compact) Color.White else Gold, fontSize = if (compact) 22.sp else 26.sp,
+        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = if (compact) 22.dp else 0.dp))
+    Text(if (compact) "Sign in or create an account to subscribe, or to use the plan you have." else "Sign in to choose a plan, or to use the one you have.",
+        color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
     a.notice?.let { Text(it, color = Warn, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp)) }
     if (BuildConfig.GOOGLE_SERVER_CLIENT_ID.isNotBlank()) {
         Button({ ctx.activity()?.let { vm.signInWithGoogle(it) } }, enabled = !a.busy, modifier = Modifier.padding(top = 18.dp).widthIn(min = 260.dp)) {
@@ -394,6 +402,21 @@ private fun featureWords(f: List<String>): String = f.mapNotNull {
         "collection" -> "collection"; "wanted" -> "missing cards"; else -> null
     }
 }.joinToString(" · ")
+
+/** Signed out (the free version, Play edition): the plans with Google Play's prices, before any account; subscribing needs the sign-in under it. */
+@Composable
+private fun SignedOutPlans(state: UiState, vm: ScannerViewModel) {
+    val s = state.account.store
+    LaunchedEffect(Unit) { vm.store.refresh() }
+    Text("The plans", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+    if (s.loading && s.onSale.isEmpty()) CircularProgressIndicator(Modifier.padding(top = 16.dp).size(28.dp), strokeWidth = 2.dp)
+    s.onSale.forEach { plan -> PlanCard(plan, s, enabled = false, onBuy = null) }
+    if (!s.loading && s.onSale.isEmpty() && s.error == null)
+        Text("The plans aren't on sale in Google Play yet.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp))
+    StoreLines(s)
+    Text("Extra devices and the PSA prices add-on can be added to a plan. A subscription renews automatically until you cancel it in Google Play.",
+        color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp).widthIn(max = 420.dp))
+}
 
 /** Signed in, no running subscription: the plans with Google Play's prices. */
 @Composable
@@ -465,24 +488,36 @@ private fun offerText(o: io.github.pmaxai.cardscanner.store.StoreOffer, unit: St
     }
 }
 
-/** a plan: what it unlocks, and a button per period with Google Play's price (a creator code's discount when there is one) */
+/**
+ * a plan: what it unlocks, and a button per period with Google Play's price (a creator code's discount when there is one);
+ * [onBuy] null: signed out, the prices only (no buying without an account)
+ */
 @Composable
-private fun PlanCard(plan: io.github.pmaxai.cardscanner.store.PlanOffer, s: StoreUi, enabled: Boolean, onBuy: (String) -> Unit) {
+private fun PlanCard(plan: io.github.pmaxai.cardscanner.store.PlanOffer, s: StoreUi, enabled: Boolean, onBuy: ((String) -> Unit)?) {
     Column(Modifier.padding(top = 14.dp).widthIn(max = 420.dp).fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(14.dp)) {
         Text(plan.name, color = Gold, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         Text(featureWords(plan.features), color = Muted, fontSize = 13.sp)
         // one under the other: prices like "€129.60 / year" don't fit two to a row on a phone
         (s.discounted(plan, "monthly") ?: s.price(plan, "monthly"))?.let { o ->
-            Button({ onBuy("monthly") }, enabled = enabled, modifier = Modifier.padding(top = 10.dp).fillMaxWidth()) {
+            if (onBuy == null) PriceLine(offerText(o, "month"), Modifier.padding(top = 10.dp))
+            else Button({ onBuy("monthly") }, enabled = enabled, modifier = Modifier.padding(top = 10.dp).fillMaxWidth()) {
                 Text(offerText(o, "month"), textAlign = TextAlign.Center)
             }
         }
         (s.discounted(plan, "yearly") ?: s.price(plan, "yearly"))?.let { o ->
-            OutlinedButton({ onBuy("yearly") }, enabled = enabled, modifier = Modifier.padding(top = 6.dp).fillMaxWidth()) {
+            if (onBuy == null) PriceLine(offerText(o, "year"), Modifier.padding(top = 6.dp))
+            else OutlinedButton({ onBuy("yearly") }, enabled = enabled, modifier = Modifier.padding(top = 6.dp).fillMaxWidth()) {
                 Text(offerText(o, "year"), textAlign = TextAlign.Center)
             }
         }
     }
+}
+
+/** a price signed out: no button, it can't be bought without an account */
+@Composable
+private fun PriceLine(text: String, modifier: Modifier) {
+    Text(text, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+        modifier = modifier.fillMaxWidth().background(Ink, RoundedCornerShape(10.dp)).padding(vertical = 10.dp))
 }
 
 /** ⚙ → Account in the Play edition: manage in Google Play, extra devices, change plan, restore. */

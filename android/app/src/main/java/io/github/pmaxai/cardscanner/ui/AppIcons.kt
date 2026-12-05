@@ -29,6 +29,11 @@ object AppIcons {
         icon("Light", "M6,2h12v3H6V2z", "M6,7v1l2,3v11h8V11l2,-3V7H6zM12,15.5c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5s1.5,0.67 1.5,1.5S12.83,15.5 12,15.5z")
     }
 
+    /** a printing kept for the next cards: the repeat symbol, two arrows */
+    val Repeat: ImageVector by lazy {
+        icon("Repeat", "M7,7h10v3l4,-4 -4,-4v3H5v6h2V7zM17,17H7v-3l-4,4 4,4v-3h12v-6h-2v4z")
+    }
+
     /** the collection: cards on a stack */
     val Stack: ImageVector by lazy {
         icon("Stack", "M4,6H2v14c0,1.1 0.9,2 2,2h14v-2H4V6z",

@@ -142,8 +142,34 @@ data class Shown(
 
     /** a picture of this card as printed in its language (TCGdex's are per language; the second source's are English) */
     val hasPictureInItsLanguage: Boolean get() = printedOnly == null && (version.imageUrl != null || (version.lang == "en" && version.highUrl != null))
-    /** the large picture of this card in its language, as the app shows it; for the shop (null: none, a photo is needed) */
-    val pictureUrl: String? get() = version.highUrl?.takeIf { hasPictureInItsLanguage }
+    /** the language of the picture shown (TCGdex's are per language; the second source's are English) */
+    val pictureLang: String? get() = imageCard?.let { if (it.imageUrl != null) it.lang else "en" }
+    /** "Symbolic picture – English print": the picture shown isn't this card as printed (an Asian print says so already) */
+    val symbolicPictureNote: String? get() {
+        if (printedOnly != null) return null
+        val l = pictureLang?.takeIf { it != version.lang } ?: return null
+        return "Symbolic picture – ${ShopTerms.englishName(l)} print"
+    }
+
+    /**
+     * The picture a product in this shop language gets: the card's own, when it is printed in that
+     * language; else a symbolic one with a band across it – the English card's (an Asian print: its
+     * Japanese original's, "Printed in Korean"). A photo taken with the camera goes instead of it.
+     */
+    fun shopPicture(shopLang: String): ShopPicture? {
+        val target = ShopTerms.appLang(shopLang)
+        if ((printedOnly ?: version.lang) == target && hasPictureInItsLanguage) version.highUrl?.let { return ShopPicture(version, it, null) }
+        if (target in ScannerViewModel.ASIAN && version.lang in ScannerViewModel.ASIAN) {
+            imageCard?.let { c -> c.highUrl?.let { return ShopPicture(c, it, "Printed in " + ShopTerms.englishName(target)) } }
+        }
+        // the English card: this one's second-source picture (those are English), its English version, another English print
+        val en = (listOfNotNull(version, priceCard, english) + versions.filter { it.id == version.id } + versions)
+            .firstOrNull { (it.lang == "en" && it.highUrl != null) || (it.imageUrl == null && it.imageAlt != null) }
+        en?.highUrl?.let { return ShopPicture(en, it, "Symbolic picture – English print") }
+        val c = imageCard ?: return null
+        val url = c.highUrl ?: return null
+        return ShopPicture(c, url, "Symbolic picture – ${ShopTerms.englishName(if (c.imageUrl != null) c.lang else "en")} print")
+    }
     /** position of the shown version in [versions] */
     val versionIndex: Int get() = versions.indexOfFirst { it.id == version.id && it.lang == version.lang }
     val selected: Printing? get() = priceCard.printing(printing)
@@ -209,6 +235,21 @@ enum class AppMode(val label: String, val about: String) {
     WEBSHOP("Webshop", "your Pokeshop: see what's in stock, add copies with price and box, sell a customer's order"),
     YOUTUBE("YouTube", "full screen, price reveal, pack value"),
 }
+
+/** The shown card in this shop language: the same card (set, number) first, else another print of the same picture (null: none, or already). */
+fun versionIn(s: Shown, shopLang: String): CardInfo? {
+    val lang = ShopTerms.appLang(shopLang)
+    if ((s.printedOnly ?: s.version.lang) == lang) return null
+    return s.versions.firstOrNull { it.id == s.version.id && it.lang == lang } ?: s.versions.firstOrNull { it.lang == lang }
+}
+
+/** The shop product's picture, and the band across it when it isn't the card as printed in the product's language. */
+data class ShopPicture(
+    val card: CardInfo,
+    val url: String,
+    /** "Symbolic picture – English print", "Printed in Korean" (null: the card itself) */
+    val band: String?,
+)
 
 /** Webshop Mode: what goes into the shop for the shown card (the user fills it in; nothing is booked by itself). */
 data class ShopForm(
@@ -349,6 +390,8 @@ data class UiState(
     val debug: DebugInfo? = null,
     val paused: Boolean = false,
     val settings: Settings = Settings(),
+    /** held for a second on a printing (Holo, Reverse holo, …): every new card takes it, when it has it – until held again */
+    val printingLock: Printing.Kind? = null,
     val session: List<SessionItem> = emptyList(),
     val hasPsaData: Boolean = false,
     /** the data pack knows card categories (needed to skip energy cards) */
@@ -745,6 +788,8 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     /** the booking last sent: a retry sends the same bytes with the same idempotency key */
     private var pendingShop: PendingWrite? = null
     private var pendingShopText: String = ""
+    /** the failed booking's symbolic picture (another print's, with its band): it goes up when the retry works */
+    private var pendingShopSubstitute: Pair<String, String>? = null
 
     private fun client(): ShopClient? {
         val c = shopStore.credentials() ?: return null
@@ -874,10 +919,31 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(paused = true) }
     }
 
+    /** The product's language; the card switches to its version in that language (name, set, picture) when the data has one. */
     fun setShopLanguage(code: String) {
         val s = _state.value.shown ?: return
         holdCard()
         updateShop { it.copy(form = withSuggestedPrice(it.form.copy(language = code, languageByUser = true), s, it.products)) }
+        versionIn(s, code)?.let { chooseVersion(it) }
+    }
+
+    /** Another version or language of the card (as in the Scanner): the product's language follows it. */
+    fun chooseShopVersion(v: CardInfo) {
+        holdCard()
+        updateShop { it.copy(form = it.form.copy(languageByUser = false)) }
+        chooseVersion(v)
+    }
+
+    /** Under the card, when its picture is symbolic (the English card's): that, and what the shop gets. */
+    fun shopPictureNote(st: UiState = _state.value): String? {
+        val s = st.shown ?: return null
+        if (s.printedOnly != null) return null
+        val band = s.shopPicture(st.shop.form.language)?.band ?: return null
+        if (st.shop.photo?.cardRef == s.version.id) return "$band · your photo goes to the shop instead"
+        val ownPicture = shopMatch(st)?.images?.any { it.status != "failed" } == true
+        if (!st.shop.configured || st.shop.selling || st.shop.catalogPicture == true || ownPicture) return band
+        // a photo only of a card in front of the camera (not of one looked up)
+        return band + if (s.fromPhoto) " · the shop gets it marked so" else " · the shop gets it marked so – or take a photo"
     }
 
     fun setShopCondition(code: String) {
@@ -910,13 +976,12 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         val ownPicture = match != null && match.images.any { it.status != "failed" }
         // a photo taken with the camera goes up after the booking instead
         val photo = st.shop.photo?.takeIf { it.cardRef == s.version.id }
-        val picture = s.pictureUrl?.takeIf { photo == null && st.shop.catalogPicture != true && !ownPicture }
+        // the card's picture in the product's language; else a symbolic one (the English card's; an Asian print: its Japanese
+        // original's) goes up after the booking, with a band across it saying so
+        val shopPicture = s.shopPicture(f.language).takeIf { photo == null && st.shop.catalogPicture != true && !ownPicture }
+        val picture = shopPicture?.takeIf { it.band == null }?.url
         val activate = picture != null && match != null && match.status == "draft" && (match.price != null || price != null)
-        // an Asian print with no picture of its own (Korean ones never have one): another print's picture goes up,
-        // with a band across it saying in which language this one is printed
-        val printed = s.printedOnly ?: s.version.lang
-        val substitute = if (photo == null && printed in ASIAN && !s.hasPictureInItsLanguage && st.shop.catalogPicture != true && !ownPicture)
-            s.imageCard?.highUrl?.let { url -> url to "Printed in " + languageName(printed) } else null
+        val substitute = shopPicture?.band?.let { shopPicture.url to it }
         // an Asian print: the shop doesn't know it; its printed name, and the names of the western card of the same picture
         val asian = s.version.lang in ASIAN
         val west = s.english.takeIf { asian }
@@ -930,13 +995,10 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         val label = "${s.version.name} (${f.language} · ${f.condition} · ${ShopTerms.finishLabel(finish)})"
         pendingShop = w
         pendingShopText = label
+        pendingShopSubstitute = substitute
         shopStore.lastBox = box
         shopStore.lastCondition = f.condition
         send(w, label, f.quantity, ShopClient.box(box), substitute)
-    }
-
-    private fun languageName(code: String) = when (code) {
-        "ja" -> "Japanese"; "ko" -> "Korean"; "zh-tw", "zh-cn" -> "Chinese"; "th" -> "Thai"; else -> code
     }
 
     /** Sends the failed booking again: the same bytes, the same idempotency key (never booked twice). */
@@ -944,7 +1006,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         val w = pendingShop ?: return
         val delta = runCatching { org.json.JSONObject(String(w.body)).optInt("delta") }.getOrDefault(0)
         val box = runCatching { org.json.JSONObject(String(w.body)).optString("storage_location") }.getOrDefault("")
-        send(w, pendingShopText, delta, box)
+        send(w, pendingShopText, delta, box, pendingShopSubstitute)
     }
 
     /** [substitute]: another print's picture and the label to put across it, when the product has none */
@@ -1706,7 +1768,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         lastText = null
         // the card as the camera saw it: the picture when the database has none (or there is no internet)
         val scan = hit?.let { h -> runCatching { recognizer?.cardBitmap(rgb, r, h) }.onFailure { Log.w(TAG, "card picture failed", it) }.getOrNull() }
-        var shown = build(group, version, null, conf, alternatives, locked = false, fromPhoto = fromPhoto, preview = r.preview, scan = scan)
+        var shown = withLock(build(group, version, null, conf, alternatives, locked = false, fromPhoto = fromPhoto, preview = r.preview, scan = scan))
         if (hit != null) staticFoil(rgb, r, hit, shown)?.let { est -> shown = shown.copy(foil = est) }
         val first = shown
         _state.update { s -> s.copy(shown = first, picks = null,
@@ -1738,6 +1800,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
                 preview = cur.preview, scan = cur.scan)
             val keep = cur.printing.takeIf { cur.printingByUser && b.priceCard.printings.any { it.kind == cur.printing } }
             b.copy(serial = cur.serial, foil = cur.foil, printing = keep ?: b.printing, printingByUser = keep != null)
+                .let { if (keep == null) withLock(it) else it }
         }
         _state.update { s -> s.copy(shown = updated, session = replaceInSession(s.session, updated)) }
         logPack(EventLog.Reason.TEXT_READ)
@@ -2042,8 +2105,8 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         rejected = emptySet()
         foil?.reset()
         lastText = null
-        val shown = build(c.group, c.info, null, Confidence.SURE, emptyList(), locked = true, fromPhoto = true,
-            preview = null, scan = null).copy(versionByUser = true, fromSearch = true)
+        val shown = withLock(build(c.group, c.info, null, Confidence.SURE, emptyList(), locked = true, fromPhoto = true,
+            preview = null, scan = null).copy(versionByUser = true, fromSearch = true))
         _state.update { it.copy(shown = shown, paused = true, picks = null) }
         logPack(EventLog.Reason.SHOWN, "search")
     }
@@ -2055,8 +2118,8 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         kept = c.group
         rejected = rejectedBy(s, c.group)
         val alternatives = (listOf(Candidate(s.group, s.version, 0f, "")) + s.alternatives).filter { it.group != c.group }
-        val shown = build(c.group, c.info, lastText, Confidence.SURE, alternatives, locked = true, fromPhoto = s.fromPhoto,
-            preview = s.preview, scan = s.scan).copy(versionByUser = true, fromSearch = s.fromSearch)
+        val shown = withLock(build(c.group, c.info, lastText, Confidence.SURE, alternatives, locked = true, fromPhoto = s.fromPhoto,
+            preview = s.preview, scan = s.scan).copy(versionByUser = true, fromSearch = s.fromSearch))
         _state.update { st -> st.copy(shown = shown, picks = null, session = replaceInSession(st.session, shown, oldSerial = s.serial)) }
         logPack(EventLog.Reason.SEARCH_REPLACE)
         maybeAlert(shown)
@@ -2081,8 +2144,8 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         val version = resolveVersion(c.group, null, lastText) ?: c.info
         val alternatives = (listOf(Candidate(s.group, s.version, 0f, "")) + s.alternatives).filter { it.group != c.group }
         // another artwork: the picture of the scanned card still shows what was in front of the camera
-        val shown = build(c.group, version, lastText, Confidence.SURE, alternatives, locked = true, fromPhoto = s.fromPhoto,
-            preview = s.preview, scan = s.scan).copy(versionByUser = true)
+        val shown = withLock(build(c.group, version, lastText, Confidence.SURE, alternatives, locked = true, fromPhoto = s.fromPhoto,
+            preview = s.preview, scan = s.scan).copy(versionByUser = true))
         _state.update { st -> st.copy(shown = shown, session = replaceInSession(st.session, shown, oldSerial = s.serial)) }
         logPack(EventLog.Reason.OTHER_CARD)
         maybeAlert(shown)
@@ -2104,7 +2167,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
             val s = st.shown ?: return@update st
             val shown = build(s.group, info, s.text, s.confidence, s.alternatives, true, s.fromPhoto, s.preview, s.scan)
                 .copy(serial = s.serial, printing = s.printing, printingByUser = s.printingByUser, foil = s.foil, versionByUser = true)
-                .let { if (it.priceCard.printing(s.printing)?.kind != s.printing) it.copy(printing = defaultPrinting(it.priceCard)) else it }
+                .let { if (it.priceCard.printing(s.printing)?.kind != s.printing) withLock(it.copy(printing = defaultPrinting(it.priceCard), printingByUser = false)) else it }
             tracker.lock(s.group)
             st.copy(shown = shown, session = replaceInSession(st.session, shown))
         }
@@ -2119,6 +2182,19 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
             st.copy(shown = updated, session = replaceInSession(st.session, updated))
         }
         logPack(EventLog.Reason.PRINTING)
+    }
+
+    /** Held for a second on a printing: lock it for every new card (held again: let go; held on another: that one). */
+    fun togglePrintingLock(kind: Printing.Kind) {
+        val lock = if (_state.value.printingLock == kind) null else kind
+        _state.update { it.copy(printingLock = lock) }
+        if (lock != null && _state.value.shown?.priceCard?.printings?.any { it.kind == lock } == true) choosePrinting(lock)
+    }
+
+    /** A new card in the locked printing, when it has it. */
+    private fun withLock(b: Shown): Shown {
+        val k = _state.value.printingLock ?: return b
+        return if (b.priceCard.printings.any { it.kind == k }) b.copy(printing = k, printingByUser = true) else b
     }
 
     /** Forget the current card and look for the next one. */

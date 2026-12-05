@@ -38,6 +38,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -212,13 +213,16 @@ internal fun WebshopPanel(state: UiState, vm: ScannerViewModel, modifier: Modifi
 private fun CardAndPrices(s: Shown, state: UiState, vm: ScannerViewModel) {
     val p = s.pickedPrinting
     val condition = state.shop.form.condition
+    // the picture as the shop gets it: in the product's language, else the English card's, marked symbolic
+    val picture = s.shopPicture(state.shop.form.language)
     Row {
-        CardImage(s, Modifier.width(76.dp).aspectRatio(63f / 88f))
+        CardImage(s, Modifier.width(76.dp).aspectRatio(63f / 88f), picture = picture?.card, symbolic = picture?.band != null)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             FitText(s.version.name, 21.sp, Color.White, weight = FontWeight.Bold, minSize = 14.sp)
             FitText(s.version.setLine(), 13.sp, Muted)
             PrintedOnlyHint(s)
+            vm.shopPictureNote(state)?.let { Text(it, color = Warn, fontSize = 12.sp) }
             s.english?.let { e -> FitText("English: ${e.name}", 12.sp, Color.White) }
             val market = (p?.eur ?: p?.usdEur)?.let { it * ShopTerms.share(condition) }
             if (market != null) {
@@ -234,11 +238,12 @@ private fun CardAndPrices(s: Shown, state: UiState, vm: ScannerViewModel) {
     if (s.priceCard.printings.size > 1) {
         Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             s.priceCard.printings.forEach { pr ->
-                FilterChip(selected = pr.kind == p?.kind, onClick = { vm.choosePrinting(pr.kind) },
-                    label = { Text("${pr.kind.label} ${printingPrice(pr)}", fontSize = 12.sp, maxLines = 1) })
+                PrintingChip("${pr.kind.label} ${printingPrice(pr)}", selected = pr.kind == p?.kind, repeats = state.printingLock == pr.kind,
+                    onHold = { vm.togglePrintingLock(pr.kind) }) { vm.choosePrinting(pr.kind) }
             }
         }
     }
+    state.printingLock?.let { k -> PrintingLockNote(k, s.priceCard.printings.any { it.kind == k }) }
     val parts = buildList {
         p?.eur?.let { add("trend ${eur(it)}") }
         p?.eur30?.let { add("30-day ${eur(it)}") }
@@ -249,6 +254,18 @@ private fun CardAndPrices(s: Shown, state: UiState, vm: ScannerViewModel) {
     // PSA prices are an add-on
     if (state.settings.showPsa && state.account.has("psa_prices")) s.graded?.let { PsaLine(it, printing = p?.kind?.takeIf { s.priceCard.printings.size > 1 }) }
     s.priceCard.priceCheck?.let { Text("⚠ ${it.message}", color = Warn, fontSize = 12.sp) }
+    // the same card in another language or set (as in the Scanner): the product's language follows
+    val others = s.versions.filter { it.id != s.version.id || it.lang != s.version.lang }
+    if (others.isNotEmpty()) {
+        Row(Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("Other version or language?", color = Muted, fontSize = 12.sp)
+            others.forEach { v ->
+                val label = if (v.id == s.version.id) "${LANG_NAMES[v.lang] ?: v.lang}: ${v.name}" else v.setLine()
+                FilterChip(selected = false, onClick = { vm.chooseShopVersion(v) }, label = { Text(label, fontSize = 12.sp, maxLines = 1) })
+            }
+        }
+    }
     Row(Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text("Not this card?", color = Muted, fontSize = 12.sp)
@@ -353,10 +370,19 @@ private fun ShopFormBlock(state: UiState, vm: ScannerViewModel, onPad: (PadReque
                 kinds.forEach { k ->
                     val sel = ShopTerms.finishOf(k) == finish
                     val priced = s.priceCard.printings.any { it.kind == k }
-                    Text(typeShort(k), color = if (sel) Ink else if (priced) Color.White else Muted, fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                        modifier = Modifier.widthIn(min = 44.dp).background(if (sel) Gold else Color(0xFF2A2D34), RoundedCornerShape(8.dp))
-                            .clickable { vm.setShopFinish(k) }.padding(horizontal = 8.dp, vertical = 12.dp))
+                    val repeats = state.printingLock == k
+                    Box {
+                        Text(typeShort(k), color = if (sel) Ink else if (priced) Color.White else Muted, fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                            modifier = Modifier.widthIn(min = 44.dp)
+                                // held for a second: kept for the next cards
+                                .holdForASecond { vm.togglePrintingLock(k) }
+                                .background(if (sel) Gold else Color(0xFF2A2D34), RoundedCornerShape(8.dp))
+                                .then(if (repeats) Modifier.border(2.dp, Gold, RoundedCornerShape(8.dp)) else Modifier)
+                                .clickable { vm.setShopFinish(k) }.padding(horizontal = 8.dp, vertical = 12.dp))
+                        if (repeats) Icon(AppIcons.Repeat, "kept for the next cards", tint = if (sel) Ink else Gold,
+                            modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(11.dp))
+                    }
                 }
             }
         }
@@ -623,7 +649,8 @@ private fun productPhotoWanted(state: UiState, vm: ScannerViewModel): Boolean {
     val s = state.shown ?: return false
     if (!shop.configured || shop.selling || s.fromPhoto) return false
     if (shop.photoBusy || shop.photo?.cardRef == s.version.id) return true
-    if (s.hasPictureInItsLanguage) return false
+    // the card's own picture in the product's language goes to the shop: no photo needed
+    if (s.shopPicture(shop.form.language)?.band == null && s.shopPicture(shop.form.language) != null) return false
     return vm.shopMatch(state)?.images?.none { it.status != "failed" } != false
 }
 

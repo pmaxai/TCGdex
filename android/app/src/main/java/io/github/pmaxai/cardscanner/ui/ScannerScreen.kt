@@ -343,7 +343,7 @@ private fun Scanner(state: UiState, vm: ScannerViewModel) {
             val s = state.shown
             if (s == null) {
                 Text(if (free) "Hold a card inside the frame. Its name appears here – reveal its price with a tap " +
-                        "(${Free.REVEALS_PER_HOUR} per hour in the free version). Not recognised? Double-tap the picture to take it anyway. Pinch to zoom."
+                        "(${Free.BURST} free, then one more every ${Free.refillText}). Not recognised? Double-tap the picture to take it anyway. Pinch to zoom."
                     else "Hold a card inside the frame. Its name and prices appear here – Add to cart prices it for a deal. " +
                         "The phone vibrates when a card is worth at least your alert price (Settings › Prices). " +
                         "Not recognised? Double-tap the picture to take it anyway. Pinch to zoom.", color = Muted)
@@ -424,7 +424,7 @@ internal fun ResultCard(s: Shown, state: UiState, vm: ScannerViewModel) {
     val settings = state.settings
     val ctx = LocalContext.current
     val c = s.version
-    // the free version: the prices only once revealed (10 cards in any 60 minutes)
+    // the free version: the prices only once revealed (a burst of 15, then one every 3 minutes)
     val free = state.account.isFree
     val priced = state.account.revealed(s.priceCard.id)
     Row {
@@ -451,10 +451,14 @@ internal fun ResultCard(s: Shown, state: UiState, vm: ScannerViewModel) {
         Spacer(Modifier.height(10.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             s.priceCard.printings.forEach { p ->
-                FilterChip(selected = p.kind == s.selected?.kind, onClick = { vm.choosePrinting(p.kind) },
-                    label = { Text(if (priced) "${p.kind.label} ${printingPrice(p)}" else p.kind.label, fontSize = 12.sp) })
+                PrintingChip(if (priced) "${p.kind.label} ${printingPrice(p)}" else p.kind.label, selected = p.kind == s.selected?.kind,
+                    repeats = state.printingLock == p.kind, onHold = { vm.togglePrintingLock(p.kind) }) { vm.choosePrinting(p.kind) }
             }
         }
+        val lock = state.printingLock
+        if (lock != null) PrintingLockNote(lock, s.priceCard.printings.any { it.kind == lock })
+        else if (!s.printingByUser) Text("Hold a printing for a second to keep it for the next cards", color = Muted, fontSize = 12.sp,
+            modifier = Modifier.padding(top = 2.dp))
         FoilLine(s)
     }
     s.richerPrinting?.let { r ->
@@ -463,6 +467,8 @@ internal fun ResultCard(s: Shown, state: UiState, vm: ScannerViewModel) {
             color = Warn, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
     }
     PrintedOnlyHint(s)
+    // no picture of this card in its language: another print's stands in
+    s.symbolicPictureNote?.let { Text(it, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp)) }
 
     Spacer(Modifier.height(8.dp))
     if (priced) {

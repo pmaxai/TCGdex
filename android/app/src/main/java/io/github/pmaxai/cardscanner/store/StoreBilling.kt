@@ -134,6 +134,14 @@ data class PlanOffer(
                 offerId = g?.takeIf { !it.isNull("offer_id") }?.optString("offer_id")?.takeIf { it.isNotBlank() },
             )
         }
+
+        /** Signed out, before the shop's list ever came: the plans as Google Play sells them (the Play setup guide's ids). */
+        val BUILT_IN: List<PlanOffer> = listOf(
+            PlanOffer("collector", "Collector", listOf("scanner", "trading", "collection", "wanted"), "oc_collector",
+                mapOf("monthly" to "monthly", "yearly" to "yearly"), emptyList()),
+            PlanOffer("creator", "Creator", listOf("scanner", "trading", "youtube", "recording", "collection", "wanted"), "oc_creator",
+                mapOf("monthly" to "monthly", "yearly" to "yearly"), emptyList()),
+        )
     }
 }
 

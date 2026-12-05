@@ -114,6 +114,25 @@ class StoreScreenshotTest {
         }
     }
 
+    /** The free version signed out: the plans and Google Play's prices above the sign-in, no account needed. */
+    @Test
+    fun plansWithoutAnAccount() {
+        storeEditionForTests = true
+        val vm = TestVm.shared
+        val ui = AccountUi(required = true, gate = AccountGate.CONNECT, store = StoreUi(offers = PlanOffer.BUILT_IN, prices = prices()))
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Gold, onPrimary = Ink, background = Ink, surface = Panel)) {
+                SettingsScreen(UiState(loading = false, account = ui), vm, SettingsPage.ACCOUNT)
+            }
+        }
+        if (!Screenshots.ready(compose)) return
+        compose.onNodeWithText("The plans").assertExists()
+        compose.onNodeWithText("€7.00 / month").assertExists()
+        compose.onNodeWithText("€129.60 / year").assertExists()
+        compose.onNodeWithText("Sign in or create an account to subscribe, or to use the plan you have.").assertExists()
+        Screenshots.save(compose, "store-free-plans.png")
+    }
+
     @Test
     fun accountWithExtraDevices() {
         storeEditionForTests = true

@@ -44,6 +44,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -227,7 +228,8 @@ private fun Reveal(state: UiState, vm: ScannerViewModel, modifier: Modifier) {
                     SwipeToRemove(serial, onRemove = vm::dismissShown) {
                         val s = state.shown ?: shown
                         RevealCard(s, state.settings, state.session.count { it.group == s.group }, vm::choosePrinting,
-                            vm::stepVersion, vm::chooseVersion, vm::choose, psaPrices = state.account.has("psa_prices")) { vm.openSearch(SearchMode.REPLACE) }
+                            vm::stepVersion, vm::chooseVersion, vm::choose, psaPrices = state.account.has("psa_prices"),
+                            lock = state.printingLock, onHold = vm::togglePrintingLock) { vm.openSearch(SearchMode.REPLACE) }
                     }
                 }
                 }
@@ -238,7 +240,8 @@ private fun Reveal(state: UiState, vm: ScannerViewModel, modifier: Modifier) {
 
 @Composable
 private fun RevealCard(s: Shown, settings: Settings, copies: Int, onPrinting: (Printing.Kind) -> Unit, onStep: (Int) -> Unit,
-                       onVersion: (CardInfo) -> Unit, onOther: (Candidate) -> Unit, psaPrices: Boolean = true, onSearch: () -> Unit) {
+                       onVersion: (CardInfo) -> Unit, onOther: (Candidate) -> Unit, psaPrices: Boolean = true,
+                       lock: Printing.Kind? = null, onHold: ((Printing.Kind) -> Unit)? = null, onSearch: () -> Unit) {
     val value = s.value
     val hit = isHit(value, settings.threshold)
     val count = remember(s.serial) { Animatable(0f) }
@@ -279,7 +282,7 @@ private fun RevealCard(s: Shown, settings: Settings, copies: Int, onPrinting: (P
                     if (settings.showPsa) s.population?.let { GemLine(it, big = true) }
                 }
             }
-            if (s.priceCard.printings.size > 1) PrintingChips(s, onPrinting, Modifier.padding(top = 8.dp))
+            if (s.priceCard.printings.size > 1) PrintingChips(s, onPrinting, Modifier.padding(top = 8.dp), lock, onHold)
         }
         if (hit) {
             HitBadge(s.serial, Modifier.align(Alignment.TopEnd))
@@ -398,7 +401,8 @@ private fun VersionSwitcher(s: Shown, onStep: (Int) -> Unit, onVersion: (CardInf
 
 /** Every printing of the card with its price; tap to say which one is in front of the camera. */
 @Composable
-private fun PrintingChips(s: Shown, onPrinting: (Printing.Kind) -> Unit, modifier: Modifier) {
+private fun PrintingChips(s: Shown, onPrinting: (Printing.Kind) -> Unit, modifier: Modifier,
+                          lock: Printing.Kind? = null, onHold: ((Printing.Kind) -> Unit)? = null) {
     Row(modifier.fillMaxWidth().padding(top = 4.dp).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         s.priceCard.printings.forEach { p ->
@@ -407,13 +411,21 @@ private fun PrintingChips(s: Shown, onPrinting: (Printing.Kind) -> Unit, modifie
                 (f.kind == FoilEstimate.Kind.REVERSE && p.kind == Printing.Kind.REVERSE) ||
                     (f.kind == FoilEstimate.Kind.HOLO && p.kind == Printing.Kind.HOLO)
             } == true
-            Text("${p.kind.label}${if (detected) " ✨" else ""} ${printingPrice(p)}",
-                color = if (sel) Ink else Color.White, fontSize = 14.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                maxLines = 1, softWrap = false,
+            val repeats = lock == p.kind
+            Row(verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
+                    // held for a second: kept for the next cards (no vibration: it would shake the tripod)
+                    .holdForASecond(haptic = false, onHold = onHold?.let { h -> { h(p.kind) } })
                     .background(if (sel) Gold else Color(0xFF2A2D34), RoundedCornerShape(10.dp))
+                    .then(if (repeats) Modifier.border(2.dp, Gold, RoundedCornerShape(10.dp)) else Modifier)
                     .clickable { onPrinting(p.kind) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp)) {
+                if (repeats) Icon(AppIcons.Repeat, "kept for the next cards", Modifier.size(16.dp).padding(end = 2.dp),
+                    tint = if (sel) Ink else Gold)
+                Text("${p.kind.label}${if (detected) " ✨" else ""} ${printingPrice(p)}",
+                    color = if (sel) Ink else Color.White, fontSize = 14.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1, softWrap = false)
+            }
         }
     }
 }

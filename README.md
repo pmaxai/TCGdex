@@ -75,7 +75,9 @@ The Play edition sells the subscription with Play Billing (app-account-api.md in
 - **Sign-in:** *Continue with Google* (the phone's Google account; needs the shop's server client
   id in `cardscanner.googleServerClientId`) or *Use another email* (a 6-digit code). A new
   account starts without a plan and sees the plans with Google Play's prices; customers of the
-  website can still connect with the portal's QR code.
+  website can still connect with the portal's QR code. Signed out, ⚙ → Account shows the plans
+  with Google Play's prices too (the shop's last list, or the app's own: `oc_collector`,
+  `oc_creator`); subscribing needs the sign-in.
 - **Buying:** Collector or Creator, monthly or yearly, bought with the account's `store_ref`; the
   app reports every purchase to the server (`POST /store/google`), which checks and acknowledges
   it. A report that doesn't get through waits and is sent again. **Restore purchases** sends
@@ -188,7 +190,9 @@ downgrades), or restore the code from the tag.
   - **Other language?** chips let you correct it with one tap.
 - **Printings:** normal, holo, reverse holo and 1st edition each have their own price
   chip (in YouTube mode too); a card starts as *Normal* whenever it has a normal printing;
-  tap the one in front of you. If a more valuable printing
+  tap the one in front of you. **Hold one for a second** to keep it for the next cards, in
+  every mode (the repeat symbol on its chip; held again, it's let go): each new card comes in
+  that printing when it has it. If a more valuable printing
   exists, a ⚠ line says so, so you don't miss a reverse holo or 1st edition in a box
   of commons.
 - **Foil check (experimental):** while you tilt the card a little, the app watches for
@@ -318,9 +322,11 @@ downgrades), or restore the code from the tag.
   search a card and see its prices (market value for the condition, Cardmarket trend,
   TCGplayer, PSA) and what the shop holds of it: one line per product (language ·
   condition · finish) with price, stock per box and status. Pick language (from the scan,
-  any of the shop's 15 can be chosen), type (**N** normal, **H** holo, **RH** reverse holo,
+  any of the shop's 15 can be chosen; the card switches to its version in that language –
+  name, set, picture – when the data has one; *Other version or language?* as in the
+  Scanner), type (**N** normal, **H** holo, **RH** reverse holo,
   **1st** when the card has a 1st edition; also one the price data doesn't list, then
-  without a market price), storage box (1–999, the last one is remembered),
+  without a market price; held for a second: kept for the next cards), storage box (1–999, the last one is remembered),
   selling price (suggested: the shop's price, else the market value for the condition, but
   never below your **minimum selling price** from ⚙ → Webshop, for cards worth only a few
   cents; the number pad shows "Market price: x") and condition (M … PO; **sky blue**: the
@@ -331,9 +337,11 @@ downgrades), or restore the code from the tag.
   is detected, the panel scrolls down so this button is in view. A product goes live only
   with a price and a picture. When the shop's card catalogue has no picture of the card
   (it takes them from TCGdex, which lacks some, e.g. Trainer Gallery cards), the booking
-  sends the picture the app shows, if it is the card in its own language. When there is
-  none in the card's language (many Japanese and Chinese cards, some German ones),
-  **Create Product Image** appears at the bottom of the camera side: it takes a photo
+  sends the picture the app shows, if it is the card in the product's language. When there is
+  none in that language (many Japanese and Chinese cards, some German ones, or a language the
+  data has no version in), the English card's picture is shown and goes up with a red band
+  "Symbolic picture – English print" (an Asian print: its Japanese original's, "Printed in
+  Korean"), and **Create Product Image** appears at the bottom of the camera side: it takes a photo
   (the camera's full resolution where the phone allows), finds the card's outer edge,
   straightens it and cuts it out at the card's shape (without an edge: the guide frame);
   the picture is shown small on the button (tap to take it again) and goes up with the

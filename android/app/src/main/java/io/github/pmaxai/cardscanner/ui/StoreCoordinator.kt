@@ -114,11 +114,32 @@ class StoreCoordinator(
     }
 
     // ---------------------------------------------------------------- offers
-    /** The plans, the store's prices and this phone's purchase (connected, Play edition). */
+    /** The plans, the store's prices and this phone's purchase (Play edition; signed out: the plans and prices only). */
     fun refresh() {
-        if (!sells || account.store.token == null) return
+        if (!sells) return
+        if (account.store.token == null) { scope.launch(Dispatchers.IO) { loadSignedOutPlans() }; return }
         scope.launch(Dispatchers.IO) { if (loadOffers()) findPurchase() }
     }
+
+    /** Signed out: the plans as the shop last sent them (else the app's own list), with Google Play's prices. */
+    internal suspend fun loadSignedOutPlans() {
+        if (!sells || account.store.token != null) return
+        // a creator code's discount belongs to the account that had it
+        val saved = savedOffers().filter { it.productId != null }.map { it.copy(offerId = null) }
+        val plans = saved.ifEmpty { PlanOffer.BUILT_IN }
+        publish { it.copy(loading = true, error = null) }
+        try {
+            val prices = billing.offers(plans.mapNotNull { it.productId })
+            if (account.store.token != null) { publish { it.copy(loading = false) }; return }   // signed in meanwhile: the shop's list comes
+            publish { it.copy(offers = plans, prices = prices, loading = false) }
+        } catch (e: Exception) {
+            publish { it.copy(loading = false, error = "The prices can't be loaded without a connection.") }
+        }
+    }
+
+    /** the shop's last plan list (`/store/offers` › `offers`): shown signed out */
+    private fun savedOffers(): List<PlanOffer> =
+        runCatching { PlanOffer.parse(JSONArray(prefs.getString("offers", "[]"))) }.getOrDefault(emptyList())
 
     private suspend fun loadOffers(): Boolean {
         val token = account.store.token ?: return false
@@ -130,6 +151,8 @@ class StoreCoordinator(
             val ids = offers.flatMap { p -> listOfNotNull(p.productId) + p.deviceProductIds } + addons.mapNotNull { it.productId }
             val prices = billing.offers(ids)
             val aff = Affiliate.parse(o.optJSONObject("affiliate"))
+            // for the plans signed out (a new line-up then needs no app update for whoever signed in once)
+            if (offers.isNotEmpty()) o.optJSONArray("offers")?.let { prefs.edit().putString("offers", it.toString()).apply() }
             publish { it.copy(offers = offers, prices = prices, affiliate = aff, addons = addons, loading = false) }
             true
         } catch (e: AccountException) {

@@ -120,8 +120,9 @@ data class AccountUi(
     val resendAt: Long = 0,
     /** buying in the store (Play edition) */
     val store: StoreUi = StoreUi(),
-    /** the free version: the prices revealed lately, and the collection on this phone */
+    /** the free version: the prices revealed lately, the reveals left, and the collection on this phone */
     val reveals: List<FreeReveal> = emptyList(),
+    val freeBucket: FreeBucket? = null,
     val localItems: List<LocalItem> = emptyList(),
 ) {
     /** a feature unlocked now (builds without an account: everything; the free version: the Scanner) */
@@ -181,7 +182,7 @@ class AccountCoordinator(
         publish {
             it.copy(required = BuildConfig.ACCOUNT_REQUIRED, status = st, lastCheck = store.lastCheck, notice = store.notice,
                 gate = AccountGate.of(store.connected, st, System.currentTimeMillis()),
-                reveals = store.freeReveals(), localItems = store.localCollection())
+                reveals = store.freeReveals(), freeBucket = store.freeBucket(), localItems = store.localCollection())
         }
         onStatus(st.takeIf { store.connected })
         // a plan with a collection: the cards kept on this phone go into it
@@ -619,16 +620,20 @@ class AccountCoordinator(
     /** the free version's clock (tests set their own) */
     @Volatile var now: () -> Long = { System.currentTimeMillis() }
 
-    /** Shows this card's price; false: the hour's 10 are used up. */
+    /** Shows this card's price; false: none left right now (the next one comes within 3 minutes). */
     @Synchronized
     fun reveal(cardId: String): Boolean {
         val t = now()
         val a = current()
         if (a.revealed(cardId, t)) return true
-        if (a.revealsLeft(t) <= 0) return false
+        val (left, next) = a.bucketAt(t)
+        if (left <= 0) return false
+        // the refill keeps counting where it is; with all 15 there it starts now
+        val bucket = FreeBucket(left - 1, next?.minus(Free.REFILL) ?: t)
+        store.saveFreeBucket(bucket)
         val list = a.reveals.filter { it.at > t - Free.HOUR } + FreeReveal(cardId, t)
         store.saveFreeReveals(list)
-        publish { it.copy(reveals = list) }
+        publish { it.copy(reveals = list, freeBucket = bucket) }
         return true
     }
 

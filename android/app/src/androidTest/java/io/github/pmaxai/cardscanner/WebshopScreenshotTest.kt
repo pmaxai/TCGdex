@@ -97,6 +97,14 @@ class WebshopScreenshotTest {
             "7-other-condition" to base.copy(shop = ShopState(configured = true, host = "staging.pokemonkarten.at", connectionOk = true,
                 cardRef = "sv03.5-199", products = listOf(inShop, enDraft),
                 form = ShopForm(language = "DE", condition = "EX", price = 271.58, box = 14))),
+            // the type held for a second: kept for the next cards (the repeat symbol)
+            "8-lock" to base.copy(printingLock = kind, shop = ShopState(configured = true, host = "staging.pokemonkarten.at", connectionOk = true,
+                cardRef = "sv03.5-199", products = listOf(inShop, enDraft),
+                form = ShopForm(language = "DE", condition = "NM", quantity = 1, price = 129.0, box = 14))),
+            // a language the card data has no version in: the English card's picture, marked symbolic
+            "9-symbolic" to base.copy(shop = ShopState(configured = true, host = "staging.pokemonkarten.at", connectionOk = true,
+                cardRef = "sv03.5-199", products = emptyList(),
+                form = ShopForm(language = "IT", condition = "NM", price = 129.0, box = 14))),
             "4-sell" to base.copy(shop = ShopState(configured = true, host = "staging.pokemonkarten.at", connectionOk = true,
                 cardRef = "sv03.5-199", products = listOf(inShop, enDraft), selling = true,
                 sellSku = inShop.sku, sellBox = "014", sellQty = 2, order = order.take(1),

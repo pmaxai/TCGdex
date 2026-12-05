@@ -131,6 +131,14 @@ class AccountStore(private val ctx: Context) {
         prefs.edit().putString("free_reveals", JSONArray(r.map { it.toJson() }).toString()).apply()
     }
 
+    /** the reveals left (the burst and its refill); null: all of them */
+    fun freeBucket(): io.github.pmaxai.cardscanner.ui.FreeBucket? =
+        prefs.getString("free_bucket", null)?.let { runCatching { io.github.pmaxai.cardscanner.ui.FreeBucket.of(JSONObject(it)) }.getOrNull() }
+
+    fun saveFreeBucket(b: io.github.pmaxai.cardscanner.ui.FreeBucket) {
+        prefs.edit().putString("free_bucket", b.toJson().toString()).apply()
+    }
+
     /** the collection kept on this phone (the free version's); it stays when the account goes */
     @Synchronized fun localCollection(): List<io.github.pmaxai.cardscanner.ui.LocalItem> = runCatching {
         val a = JSONArray(localFile.readText()); (0 until a.length()).map { io.github.pmaxai.cardscanner.ui.LocalItem.of(a.getJSONObject(it)) }

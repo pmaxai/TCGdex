@@ -18,6 +18,7 @@ import io.github.pmaxai.cardscanner.store.StorePurchase
 import io.github.pmaxai.cardscanner.ui.AccountCoordinator
 import io.github.pmaxai.cardscanner.ui.AccountUi
 import io.github.pmaxai.cardscanner.ui.StoreCoordinator
+import io.github.pmaxai.cardscanner.ui.StoreUi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -279,6 +280,30 @@ class StoreTest {
         waitUntil("said") { ui.value.error != null }
         assertEquals("That code isn't right – 4 tries left.", ui.value.error)
         assertNull(AccountStore(app).token)
+    }
+
+    /** Signed out the plans show with Google Play's prices: the app's own list, or the shop's last one (without a creator code's discount). */
+    @Test
+    fun thePlansShowWithoutAnAccount() {
+        account.home = base()
+        store.refresh()
+        waitUntil("the app's own list") { ui.value.store.onSale.size == 2 && !ui.value.store.loading }
+        assertEquals(listOf("collector", "creator"), ui.value.store.onSale.map { it.plan })
+        assertEquals("€7.00", ui.value.store.price(ui.value.store.onSale.first(), "monthly")!!.price)
+        assertTrue("the app's own list sells no devices", ui.value.store.onSale.all { it.deviceProductIds.isEmpty() })
+        assertTrue("no call to the shop without an account", server.requestCount == 0)
+        // signed in once (with a creator code): the shop's list is kept, and shown signed out
+        shop.affiliate = "MISTY"
+        ui.update { it.copy(store = StoreUi()) }
+        signIn()
+        assertTrue("signed in: the creator code's discount", ui.value.store.onSale.all { it.offerId != null })
+        AccountStore(app).forget(null)
+        ui.update { it.copy(store = StoreUi(), status = null) }
+        store.refresh()
+        waitUntil("the shop's list") { ui.value.store.onSale.size == 2 && !ui.value.store.loading }
+        assertTrue("the shop's list (with its devices)", ui.value.store.onSale.all { it.deviceProductIds.isNotEmpty() })
+        assertTrue("no creator code's discount signed out", ui.value.store.onSale.all { it.offerId == null })
+        Log.i("Store", "signed out: " + ui.value.store.onSale.joinToString { "${it.name} ${ui.value.store.price(it, "monthly")?.price}" })
     }
 
     @Test

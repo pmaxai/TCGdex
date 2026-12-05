@@ -16,6 +16,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -26,21 +31,41 @@ import androidx.compose.ui.unit.sp
 import io.github.pmaxai.cardscanner.account.AccountStatus
 import io.github.pmaxai.cardscanner.shop.ShopTerms
 import org.json.JSONObject
-import java.text.DateFormat
-import java.util.Date
+import kotlinx.coroutines.delay
 import java.util.UUID
 
 /**
  * The free version: a build that needs an account, without a running subscription (never
- * subscribed, ended, signed out, or the saved answer ran out offline). The Scanner only; 10 prices
- * revealed in any 60 minutes (a card revealed stays revealed for that hour); a collection of 50
- * different cards on this phone, moved into the account's collection as soon as a plan with a
- * collection runs.
+ * subscribed, ended, signed out, or the saved answer ran out offline). The Scanner only; prices are
+ * revealed one card at a tap: a burst of 15, then one more every 3 minutes, up to 15 again (a card
+ * revealed stays revealed for an hour); a collection of 50 different cards on this phone, moved into
+ * the account's collection as soon as a plan with a collection runs.
  */
 object Free {
-    const val REVEALS_PER_HOUR = 10
+    /** reveals in one go */
+    const val BURST = 15
+    /** one more reveal every … ms, up to the burst again */
+    const val REFILL = 3 * 60 * 1000L
     const val MAX_CARDS = 50
     const val HOUR = 60 * 60 * 1000L
+
+    /** "3 minutes" (the refill in words, for the hints) */
+    val refillText: String get() {
+        val s = (REFILL / 1000).toInt()
+        return if (s % 60 != 0) "$s seconds" else if (s == 60) "minute" else "${s / 60} minutes"
+    }
+
+    /** 12 s → "0:12", 75 s → "1:15" (whole seconds, rounded up) */
+    fun countdown(ms: Long): String {
+        val s = ((ms.coerceAtLeast(0) + 999) / 1000).toInt()
+        return String.format(java.util.Locale.ROOT, "%d:%02d", s / 60, s % 60)
+    }
+}
+
+/** The reveals the free version has left: [left] counted at [stamp]; one more comes back every [Free.REFILL] after it. */
+data class FreeBucket(val left: Int, val stamp: Long) {
+    fun toJson(): JSONObject = JSONObject().put("left", left).put("stamp", stamp)
+    companion object { fun of(o: JSONObject) = FreeBucket(o.getInt("left"), o.getLong("stamp")) }
 }
 
 /** A price revealed in the free version: which card, and when. */
@@ -84,17 +109,32 @@ data class LocalItem(
     }
 }
 
-/** this card's price may be shown (always with a subscription) */
+/** this card's price may be shown (always with a subscription; a card revealed stays revealed for an hour) */
 fun AccountUi.revealed(cardId: String, now: Long = System.currentTimeMillis()): Boolean =
     !isFree || reveals.any { it.cardId == cardId && it.at > now - Free.HOUR }
 
-/** prices that may still be revealed in this hour */
-fun AccountUi.revealsLeft(now: Long = System.currentTimeMillis()): Int =
-    (Free.REVEALS_PER_HOUR - reveals.count { it.at > now - Free.HOUR }).coerceAtLeast(0)
+/** The reveals left at [now], and when the next one comes back (null: all 15 are there). */
+fun AccountUi.bucketAt(now: Long): Pair<Int, Long?> {
+    val b = freeBucket?.takeIf { it.left < Free.BURST } ?: return Free.BURST to null
+    val stamp = minOf(b.stamp, now)                    // the clock went back: count from now
+    val gained = ((now - stamp) / Free.REFILL).toInt()
+    val left = minOf(Free.BURST, b.left + gained)
+    if (left >= Free.BURST) return Free.BURST to null
+    return left to stamp + (gained + 1) * Free.REFILL
+}
 
-/** all used up: when the next one may be revealed */
-fun AccountUi.nextRevealAt(now: Long = System.currentTimeMillis()): Long? =
-    if (revealsLeft(now) > 0) null else reveals.filter { it.at > now - Free.HOUR }.minOfOrNull { it.at }?.plus(Free.HOUR)
+/** prices that may be revealed now */
+fun AccountUi.revealsLeft(now: Long = System.currentTimeMillis()): Int = bucketAt(now).first
+
+/** when the next reveal comes back (null: all 15 are there) */
+fun AccountUi.nextRevealAt(now: Long = System.currentTimeMillis()): Long? = bucketAt(now).second
+
+/** "8 free reveals left · next in 2:12", "15 free reveals left", "No free reveals left · next in 0:04" */
+fun AccountUi.revealsText(now: Long = System.currentTimeMillis()): String {
+    val (left, next) = bucketAt(now)
+    val head = when (left) { 0 -> "No free reveals left"; 1 -> "1 free reveal left"; else -> "$left free reveals left" }
+    return head + (next?.let { " · next in " + Free.countdown(it - now) } ?: "")
+}
 
 /** different cards in the phone's collection (the limit counts these, not copies) */
 val AccountUi.localCardCount: Int get() = localItems.map { it.cardId }.toSet().size
@@ -142,25 +182,28 @@ fun LockedPage(f: LockedFeature, icon: String, onPlans: () -> Unit, modifier: Mo
     }
 }
 
-/** In the free version, instead of a card's prices: reveal them (10 in any 60 minutes). */
+/**
+ * In the free version, instead of a card's prices: reveal them (a burst of 15, then one every 3
+ * minutes). The count and the countdown tick every second; the upgrade button comes the moment
+ * the burst is used up.
+ */
 @Composable
 fun RevealPrice(a: AccountUi, cardId: String, vm: ScannerViewModel) {
-    val left = a.revealsLeft()
+    // the free version's clock (tests set their own), read every second
+    var now by remember { mutableLongStateOf(vm.account.now()) }
+    LaunchedEffect(Unit) { while (true) { delay(1000); now = vm.account.now() } }
+    val left = a.revealsLeft(now)
     Column(Modifier.padding(top = 4.dp)) {
         if (left > 0) {
             Text("👁  Reveal the price", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.background(Gold, RoundedCornerShape(24.dp)).clickable { vm.account.reveal(cardId) }
                     .padding(horizontal = 18.dp, vertical = 10.dp))
-            Text("$left of ${Free.REVEALS_PER_HOUR} left this hour in the free version", color = Muted, fontSize = 12.sp,
-                modifier = Modifier.padding(top = 4.dp))
+            Text(a.revealsText(now), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
         } else {
-            Text("You've seen ${Free.REVEALS_PER_HOUR} prices this hour.", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            a.nextRevealAt()?.let { t ->
-                Text("The next one at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(t))} – or every price at once with a subscription.",
-                    color = Muted, fontSize = 12.sp)
-            }
-            Text("See the plans", color = Gold, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable { vm.showPlans() }.padding(vertical = 6.dp))
+            Text(a.revealsText(now), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text("✨  Upgrade – every price at once", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 6.dp).background(Gold, RoundedCornerShape(24.dp)).clickable { vm.showPlans() }
+                    .padding(horizontal = 18.dp, vertical = 10.dp))
         }
     }
 }
@@ -170,7 +213,7 @@ fun RevealPrice(a: AccountUi, cardId: String, vm: ScannerViewModel) {
 fun FreeNote(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Free version", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        Line("✓", "Scanner: scan as many cards as you like, ${Free.REVEALS_PER_HOUR} prices per hour")
+        Line("✓", "Scanner: scan as many cards as you like; ${Free.BURST} free price reveals, then one more every ${Free.refillText}")
         Line("✓", "A collection of ${Free.MAX_CARDS} cards on this phone")
         Line("🔒", "Search, carts and deals, YouTube and Webshop Mode, missing cards, photo scans, price alerts and collection values come with a plan; PSA prices as an add-on")
         Text("Sign in and choose a plan for everything; your cards move into your account's collection.", color = Muted, fontSize = 12.sp,

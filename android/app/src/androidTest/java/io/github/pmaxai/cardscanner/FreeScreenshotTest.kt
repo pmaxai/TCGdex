@@ -37,6 +37,7 @@ import io.github.pmaxai.cardscanner.ui.FreeNote
 import io.github.pmaxai.cardscanner.ui.FreeReveal
 import io.github.pmaxai.cardscanner.ui.Gold
 import io.github.pmaxai.cardscanner.ui.Ink
+import io.github.pmaxai.cardscanner.ui.FreeBucket
 import io.github.pmaxai.cardscanner.ui.LocalItem
 import io.github.pmaxai.cardscanner.ui.LockedDialog
 import io.github.pmaxai.cardscanner.ui.LockedFeature
@@ -74,8 +75,9 @@ class FreeScreenshotTest {
             LocalItem(cardId = "base1-4", language = "EN", finish = "holo", condition = "GD", quantity = 1, label = "Charizard · Base Set 4/102"),
             LocalItem(cardId = "sv08-059", language = "EN", finish = "normal", condition = "NM", quantity = 1, label = "Pikachu-ex · Surging Sparks 059/191"),
         )
+        // 3 of the 15 used, the first 3 seconds ago
         val free = AccountUi(required = true, gate = AccountGate.CONNECT,
-            reveals = (0 until 3).map { FreeReveal("other-$it", now - 60_000L * it) }, localItems = items)
+            reveals = (0 until 3).map { FreeReveal("other-$it", now - 1_000L * it) }, freeBucket = FreeBucket(12, now - 3_000), localItems = items)
         var st by mutableStateOf(UiState(loading = false, shown = s, account = free, settings = Settings()))
         var page by mutableStateOf("result")
         compose.setContent {
@@ -98,7 +100,7 @@ class FreeScreenshotTest {
         }
         if (!Screenshots.ready(compose)) { Log.w("FreeScreenshot", "skipped: the test screen didn't come up"); return }
         compose.onNodeWithText("👁  Reveal the price").assertExists()
-        compose.onNodeWithText("7 of ${Free.REVEALS_PER_HOUR} left this hour in the free version").assertExists()
+        compose.onNodeWithText("12 free reveals left · next in 2:5", substring = true).assertExists()
         compose.onNodeWithText("🔒 Missing").assertExists()
         compose.onNodeWithText("In collection: 2", substring = true).assertExists()
         Screenshots.save(compose, "free-result.png")
@@ -107,8 +109,10 @@ class FreeScreenshotTest {
         compose.onNodeWithText("Reveal the price", substring = true).assertDoesNotExist()
         Screenshots.save(compose, "free-revealed.png")
 
-        compose.runOnIdle { st = st.copy(account = free.copy(reveals = (0 until 10).map { FreeReveal("other-$it", now - 60_000L * it) })) }
-        compose.onNodeWithText("You've seen ${Free.REVEALS_PER_HOUR} prices this hour.").assertExists()
+        compose.runOnIdle { st = st.copy(account = free.copy(reveals = (0 until 15).map { FreeReveal("other-$it", now - 200L * it) },
+            freeBucket = FreeBucket(0, now - 3_000))) }
+        compose.onNodeWithText("No free reveals left · next in 2:5", substring = true).assertExists()
+        compose.onNodeWithText("✨  Upgrade – every price at once").assertExists()
         Screenshots.save(compose, "free-limit.png")
 
         compose.runOnIdle { page = "collection" }

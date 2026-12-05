@@ -41,6 +41,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.BiasAlignment
+import io.github.pmaxai.cardscanner.data.CardInfo
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,10 +62,11 @@ import coil.compose.rememberAsyncImagePainter
  * it says so. Hold it for a second to see it full screen.
  */
 @Composable
-fun CardImage(s: Shown, modifier: Modifier) {
+fun CardImage(s: Shown, modifier: Modifier, picture: CardInfo? = null, symbolic: Boolean = false) {
     var full by remember { mutableStateOf(false) }
     val scan = s.scan?.let { b -> remember(b) { BitmapPainter(b.asImageBitmap()) } }
-    val img = s.imageCard
+    // [picture]: another card's instead (Webshop: the shop's picture), [symbolic]: marked as not this print
+    val img = picture ?: s.imageCard
     val blank = remember { ColorPainter(Color(0xFF2A2D34)) }
     var failed by remember(img?.thumbnailUrl) { mutableStateOf(false) }
     Box(modifier.clip(RoundedCornerShape(6.dp)).background(Panel).holdToOpen { full = true }) {
@@ -86,6 +89,10 @@ fun CardImage(s: Shown, modifier: Modifier) {
         if (ownCard) Text("your card", color = Color.White, fontSize = 10.sp, maxLines = 1,
             modifier = Modifier.align(Alignment.BottomCenter).padding(4.dp)
                 .background(Color(0xB3000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp))
+        // the red band the shop's picture gets too
+        else if (symbolic && img != null) Text("Symbolic", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, textAlign = TextAlign.Center,
+            modifier = Modifier.align(BiasAlignment(0f, 0.29f)).fillMaxWidth().background(Color(0xEDB71C1C)).padding(vertical = 2.dp))
     }
     if (full) FullscreenCard(s, scan) { full = false }
 }

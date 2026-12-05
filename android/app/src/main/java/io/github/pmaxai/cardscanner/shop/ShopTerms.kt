@@ -39,6 +39,14 @@ object ShopTerms {
 
     fun languageName(code: String): String = LANGUAGES.firstOrNull { it.first == code }?.second ?: code
 
+    /** A language the app knows (its code), in English: for the band across a product picture ("Printed in Korean"). */
+    fun englishName(appLang: String): String = when (appLang.lowercase()) {
+        "en" -> "English"; "de" -> "German"; "fr" -> "French"; "it" -> "Italian"; "es", "es-mx" -> "Spanish"
+        "pt", "pt-br" -> "Portuguese"; "nl" -> "Dutch"; "pl" -> "Polish"; "ru" -> "Russian"; "ja" -> "Japanese"
+        "ko" -> "Korean"; "zh-tw", "zh-cn" -> "Chinese"; "th" -> "Thai"; "id" -> "Indonesian"
+        else -> appLang
+    }
+
     /** The shop's finish for a printing the app knows. */
     fun finishOf(kind: Printing.Kind?): String = when (kind) {
         Printing.Kind.HOLO -> "holo"

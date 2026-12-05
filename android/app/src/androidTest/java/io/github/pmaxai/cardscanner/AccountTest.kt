@@ -21,6 +21,8 @@ import io.github.pmaxai.cardscanner.ui.localLines
 import io.github.pmaxai.cardscanner.ui.nextRevealAt
 import io.github.pmaxai.cardscanner.ui.revealed
 import io.github.pmaxai.cardscanner.ui.revealsLeft
+import io.github.pmaxai.cardscanner.ui.revealsText
+import io.github.pmaxai.cardscanner.ui.FreeBucket
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -449,27 +451,56 @@ class AccountTest {
         assertEquals("EN", fake.wanted.values.single().optString("language"))
     }
 
-    /** The free version: 10 prices in any 60 minutes; a card revealed stays revealed for that hour. */
+    /** The free version: 15 reveals at once, then one more every 3 minutes (up to 15 again); a card revealed stays revealed for an hour. */
     @Test
-    fun tenPricesInAnySixtyMinutes() {
+    fun aBurstOfFifteenThenOneEveryThreeMinutes() {
         assertTrue("not connected: the free version", ui.value.isFree)
+        assertEquals(180_000L, Free.REFILL)
+        assertEquals("3 minutes", Free.refillText)
         val t0 = 1_800_000_000_000L
         var t = t0
         account.now = { t }
-        for (i in 0 until 10) { assertTrue("reveal ${i + 1}", account.reveal("card-$i")); t += 60_000 }
+        assertEquals(15, ui.value.revealsLeft(t))
+        assertNull("all there: nothing to wait for", ui.value.nextRevealAt(t))
+        assertEquals("15 free reveals left", ui.value.revealsText(t))
+        for (i in 0 until 7) assertTrue("reveal ${i + 1}", account.reveal("card-$i"))
+        t = t0 + 48_000
+        assertEquals(8, ui.value.revealsLeft(t))
+        assertEquals("the refill counts from the first one", t0 + 180_000, ui.value.nextRevealAt(t))
+        assertEquals("8 free reveals left · next in 2:12", ui.value.revealsText(t))
+        for (i in 7 until 15) assertTrue("reveal ${i + 1}", account.reveal("card-$i"))
         assertEquals(0, ui.value.revealsLeft(t))
-        assertFalse("the 11th within the hour", account.reveal("card-10"))
-        assertFalse(ui.value.revealed("card-10", t))
-        assertTrue("a card revealed this hour stays revealed", account.reveal("card-3"))
-        assertEquals("the next one when the first is an hour old", t0 + Free.HOUR, ui.value.nextRevealAt(t))
-        assertEquals("kept on the phone", 10, AccountStore(app).freeReveals().size)
-        Log.i("Account", "free: 10 revealed, next at ${ui.value.nextRevealAt(t)}")
-        // rolling: an hour after the first, one is free again (and the first card is hidden again)
+        assertFalse("the 16th right away", account.reveal("card-15"))
+        assertFalse(ui.value.revealed("card-15", t))
+        assertTrue("a card revealed stays revealed", account.reveal("card-3"))
+        assertEquals("No free reveals left · next in 2:12", ui.value.revealsText(t))
+        assertEquals("kept on the phone", FreeBucket(0, t0), AccountStore(app).freeBucket())
+        Log.i("Account", "free: after 15: ${ui.value.revealsText(t)}")
+        // one every 3 minutes; a reveal keeps the refill's clock where it is
+        t = t0 + 179_500
+        assertEquals("No free reveals left · next in 0:01", ui.value.revealsText(t))
+        t = t0 + 180_000
+        assertEquals("1 free reveal left · next in 3:00", ui.value.revealsText(t))
+        t = t0 + 240_000
+        assertTrue(account.reveal("card-15"))
+        assertEquals(0, ui.value.revealsLeft(t))
+        assertEquals("not 3 minutes after this reveal", t0 + 360_000, ui.value.nextRevealAt(t))
+        t = t0 + 732_000
+        assertEquals(3, ui.value.revealsLeft(t))
+        // all 15 back after enough time, no more than 15
+        t = t0 + 180_000L * 21
+        assertEquals(15, ui.value.revealsLeft(t))
+        assertNull(ui.value.nextRevealAt(t))
+        // the clock set back: nothing lost, nothing gained
+        assertTrue(account.reveal("card-16"))
+        t -= 600_000
+        assertEquals(14, ui.value.revealsLeft(t))
+        assertEquals(t + 180_000, ui.value.nextRevealAt(t))
+        // a card revealed stays revealed for an hour
         t = t0 + Free.HOUR + 1_000
-        assertEquals(1, ui.value.revealsLeft(t))
         assertFalse(ui.value.revealed("card-0", t))
-        assertTrue(account.reveal("card-10"))
-        assertEquals(0, ui.value.revealsLeft(t))
+        assertEquals("1:15", Free.countdown(75_000))
+        assertEquals("0:01", Free.countdown(200))
     }
 
     /** The free version's collection on the phone: 50 different cards, copies don't count. */
